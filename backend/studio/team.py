@@ -52,7 +52,25 @@ def _conn():
     CREATE TABLE IF NOT EXISTS studio_projects (history_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT, prompt TEXT, domains TEXT, platform TEXT,
         blueprint TEXT, decision TEXT, options TEXT, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT);
     """)
+    _seed_demo(c)
     return c
+
+
+_demo_done = False
+
+
+def _seed_demo(c) -> None:
+    """A shared demo login that exists on every server start (TEAM_DEMO_EMAIL / TEAM_DEMO_PASSWORD, empty email = none)."""
+    global _demo_done
+    if _demo_done:
+        return
+    email = os.environ.get("TEAM_DEMO_EMAIL", "demo@parivestra.com").strip().lower()
+    password = os.environ.get("TEAM_DEMO_PASSWORD", "Demo@12345")
+    if email and password and not c.execute("SELECT 1 FROM team_users WHERE email=?", (email,)).fetchone():
+        c.execute("INSERT INTO team_users (name, email, password_hash, created_at) VALUES (?,?,?,?)",
+                  ("Demo User", email, hash_password(password), datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        c.commit()
+    _demo_done = True
 
 
 def _now() -> str:
@@ -90,21 +108,29 @@ def _secret() -> bytes:
         return b"dev-only-team-secret"
 
 
-def make_token(user_id: int) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps({"uid": user_id, "exp": int(time.time()) + TOKEN_DAYS * 86400}).encode()).decode().rstrip("=")
+def make_token(user_id: int, name: str = "", email: str = "") -> str:
+    claims = {"uid": user_id, "exp": int(time.time()) + TOKEN_DAYS * 86400}
+    if email:
+        claims.update(name=name, email=email)
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     sig = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def read_token(token: str) -> int | None:
+def read_claims(token: str) -> dict | None:
     try:
         payload, sig = token.split(".", 1)
         if not hmac.compare_digest(hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest(), sig):
             return None
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        return int(data["uid"]) if data["exp"] > time.time() else None
+        return data if data["exp"] > time.time() else None
     except Exception:
         return None
+
+
+def read_token(token: str) -> int | None:
+    data = read_claims(token)
+    return int(data["uid"]) if data else None
 
 
 def public_user(row) -> dict:
@@ -114,12 +140,23 @@ def public_user(row) -> dict:
 def user_from_request(request: Request) -> dict | None:
     header = request.headers.get("authorization", "")
     token = header[7:].strip() if header.lower().startswith("bearer ") else request.query_params.get("token", "")
-    uid = read_token(token) if token else None
-    if uid is None:
+    data = read_claims(token) if token else None
+    if not data:
         return None
+    email = (data.get("email") or "").strip().lower()
     with _conn() as c:
-        row = c.execute("SELECT * FROM team_users WHERE id=?", (uid,)).fetchone()
-    return public_user(row) if row else None
+        row = c.execute("SELECT * FROM team_users WHERE id=?", (int(data["uid"]),)).fetchone()
+        if row and (not email or row["email"] == email):
+            return public_user(row)
+        if not email:
+            return None
+        # The server lost its data (restart / new instance): restore the account from the signed token.
+        row = c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
+        if not row:
+            c.execute("INSERT INTO team_users (name, email, password_hash, created_at) VALUES (?,?,?,?)",
+                      (data.get("name") or email.split("@")[0], email, "restored$" + secrets.token_hex(8), _now()))
+            row = c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
+    return public_user(row)
 
 
 # ---------- activity ----------
@@ -260,13 +297,19 @@ def signup(req: SignupRequest):
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(400, "Enter a valid email address.")
     with _conn() as c:
-        if c.execute("SELECT 1 FROM team_users WHERE email=?", (email,)).fetchone():
+        existing = c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
+        if existing and existing["password_hash"].startswith("restored$"):  # restored from a session token: let the owner set a password again
+            c.execute("UPDATE team_users SET name=?, password_hash=?, last_login=? WHERE id=?", (req.name.strip(), hash_password(req.password), _now(), existing["id"]))
+            row = c.execute("SELECT * FROM team_users WHERE id=?", (existing["id"],)).fetchone()
+            user = public_user(row)
+            return {"token": make_token(user["id"], user["name"], user["email"]), "user": user}
+        if existing:
             raise HTTPException(409, "An account with this email already exists. Log in instead.")
         cur = c.execute("INSERT INTO team_users (name, email, password_hash, created_at, last_login) VALUES (?,?,?,?,?)", (req.name.strip(), email, hash_password(req.password), _now(), _now()))
         row = c.execute("SELECT * FROM team_users WHERE id=?", (cur.lastrowid,)).fetchone()
     user = public_user(row)
     record(user, "joined the team")
-    return {"token": make_token(user["id"]), "user": user}
+    return {"token": make_token(user["id"], user["name"], user["email"]), "user": user}
 
 
 @router.post("/login")
@@ -285,7 +328,7 @@ def login(req: LoginRequest):
     _fails.pop(email, None)
     user = public_user(row)
     record(user, "logged in")
-    return {"token": make_token(user["id"]), "user": user}
+    return {"token": make_token(user["id"], user["name"], user["email"]), "user": user}
 
 
 @router.get("/me")
