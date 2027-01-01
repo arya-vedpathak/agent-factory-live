@@ -80,8 +80,8 @@ function Shell({ user, logout }) {
         <div className="fx-top-r">
           <span className="fx-ws-l">Workspace</span>
           <Popover width={250} trigger={(t) => <button className="fx-ws" onClick={t}>{mine ? 'My work' : 'Team workspace'} <ChevronDown size={15} /></button>}>
-            <button data-close className={`fx-menu-item ${!mine ? 'on' : ''}`} onClick={() => setMine(false)}><Users size={15} /><span><b>Team workspace</b><small>Everyone’s projects and activity</small></span></button>
-            <button data-close className={`fx-menu-item ${mine ? 'on' : ''}`} onClick={() => setMine(true)}><Avatar name={user.name} size={18} /><span><b>My work</b><small>Only what you built</small></span></button>
+            <button data-close className={`fx-menu-item ${!mine ? 'on' : ''}`} onClick={() => { setMine(false); toast('Showing the whole team’s work') }}><Users size={15} /><span><b>Team workspace</b><small>Everyone’s projects and activity</small></span></button>
+            <button data-close className={`fx-menu-item ${mine ? 'on' : ''}`} onClick={() => { setMine(true); toast('Showing only your work') }}><Avatar name={user.name} size={18} /><span><b>My work</b><small>Only what you built</small></span></button>
           </Popover>
           <div className="fx-gsearch"><Search size={16} /><input ref={searchRef} value={q} onChange={(e) => { setQ(e.target.value); setSearchOpen(true) }} onFocus={() => setSearchOpen(true)} onBlur={() => setTimeout(() => setSearchOpen(false), 160)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) results[0].run(); if (e.key === 'Escape') { setQ(''); e.target.blur() } }} placeholder="Global Search" aria-label="Global search" /><kbd>Ctrl K</kbd>
             {searchOpen && q && <div className="fx-gresults">{results.length ? results.map((r, i) => <button key={i} onMouseDown={(e) => { e.preventDefault(); r.run() }}><r.icon size={15} /><span><b>{r.label}</b>{r.sub && <small>{r.sub}</small>}</span><em>{r.kind}</em></button>) : <p>No results for “{q}”</p>}</div>}</div>
@@ -112,12 +112,12 @@ function Shell({ user, logout }) {
         {page === 'registry' && <RegistryPage data={data} />}
         {page === 'monitoring' && <MonitoringPage data={data} refresh={refresh} toast={toast} onRun={onRun} />}
         {page === 'workflow' && <WorkflowPage data={data} go={go} />}
-        {page === 'activity' && <ActivityPage toast={toast} />}
+        {page === 'activity' && <ActivityPage toast={toast} mineId={mine ? user.id : ''} />}
         {page === 'deliverables' && <DeliverablesPage data={data} go={go} onRun={onRun} onEdit={onEdit} />}
         {page === 'library' && <LibraryPage data={data} go={go} onRun={onRun} onEdit={onEdit} onDelete={onDelete} />}
         {page === 'docs' && <DocsPage />}
         {page === 'analytics' && <AnalyticsPage data={data} />}
-        {page === 'history' && <HistoryPage toast={toast} go={go} />}
+        {page === 'history' && <HistoryPage toast={toast} go={go} mineId={mine ? user.id : ''} />}
         {page === 'health' && <HealthPage data={data} refresh={refresh} />}
         {page === 'settings' && <SettingsPage user={user} data={data} logout={logout} toast={toast} />}
       </main>

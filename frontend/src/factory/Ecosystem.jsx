@@ -132,8 +132,8 @@ export function WorkflowPage({ data, go }) {
 
 // ---------------- Agent Activity ----------------
 const ACTIONS = ['generated', 'refined', 'edited', 'ran', 'verified', 'downloaded', 'deleted', 'joined the team']
-export function ActivityPage({ toast }) {
-  const [items, setItems] = useState([]); const [members, setMembers] = useState([]); const [who, setWho] = useState(''); const [act, setAct] = useState(''); const [logins, setLogins] = useState(false)
+export function ActivityPage({ toast, mineId = '' }) {
+  const [items, setItems] = useState([]); const [members, setMembers] = useState([]); const [pick, setWho] = useState(''); const who = mineId ? String(mineId) : pick; const [act, setAct] = useState(''); const [logins, setLogins] = useState(false)
   const load = useCallback(async () => {
     try { const [a, m] = await Promise.all([req(`/api/team/activity?limit=300${who ? `&user_id=${who}` : ''}${logins ? '&include_logins=true' : ''}`), req('/api/team/members')]); setItems(a.activity); setMembers(m.members) } catch (e) { toast(e.message, 'err') }
   }, [who, logins])
@@ -143,7 +143,7 @@ export function ActivityPage({ toast }) {
     <PageHead icon={Activity} title="Agent Activity" sub="Who asked the agents to do what, with their prompt. Refreshes every 10 seconds.">
       <button className="fx-btn" onClick={() => saveFile('factory-activity.csv', toCSV(['When', 'Member', 'Action', 'Project', 'Detail'], list.map((i) => [i.created_at, i.user_name, i.action, i.project_name, i.detail])))}><Download size={15} /> Export CSV</button></PageHead>
     <Card pad={false}>
-      <div className="fx-toolbar"><select className="fx-select" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+      <div className="fx-toolbar"><select className="fx-select" value={who} disabled={!!mineId} title={mineId ? 'My work is on: showing only your activity' : undefined} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
         <div className="fx-chips"><button className={!act ? 'on' : ''} onClick={() => setAct('')}>All</button>{ACTIONS.map((a) => <button key={a} className={act === a ? 'on' : ''} onClick={() => setAct(a)}>{a}</button>)}</div>
         <label className="fx-check"><input type="checkbox" checked={logins} onChange={(e) => setLogins(e.target.checked)} /> Show logins</label></div>
       {list.length ? <ul className="fx-feed">{list.map((i) => <li key={i.id}><Avatar name={i.user_name} size={34} /><div><p><b>{i.user_name}</b> {i.action} {i.project_name && <b className="fx-brand-t">{i.project_name}</b>}</p>{i.detail && <small>“{i.detail}”</small>}</div><time title={fmtDate(i.created_at)}>{ago(i.created_at)}</time></li>)}</ul>

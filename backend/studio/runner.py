@@ -211,6 +211,9 @@ def _public(run: dict | None, project_id: str) -> dict:
 
 # ---------- public API ----------
 def start(project_id: str) -> dict:
+    if os.environ.get("VERCEL"):  # serverless: no background processes or open ports
+        raise RuntimeError("Run is not available on the live website (it has no server to start apps on). "
+                           "Download the ZIP and run it on your laptop, or use the factory locally with start-backend.bat.")
     src = _project_dir(project_id)
     kind = detect_kind(src)
     with _lock:

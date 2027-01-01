@@ -90,10 +90,10 @@ export function AnalyticsPage({ data }) {
 
 // ---------------- Execution History ----------------
 const EXEC = ['generated', 'refined', 'edited', 'ran', 'verified', 'downloaded', 'deleted']
-export function HistoryPage({ toast, go }) {
+export function HistoryPage({ toast, go, mineId = '' }) {
   const [items, setItems] = useState([]); const [act, setAct] = useState(''); const [q, setQ] = useState(''); const [loading, setLoading] = useState(true)
   useEffect(() => { req('/api/team/activity?limit=500').then((d) => setItems(d.activity.filter((i) => EXEC.includes(i.action)))).catch((e) => toast(e.message, 'err')).finally(() => setLoading(false)) }, [])
-  const list = items.filter((i) => (!act || i.action === act) && (!q || `${i.project_name} ${i.detail} ${i.user_name}`.toLowerCase().includes(q.toLowerCase())))
+  const list = items.filter((i) => (!mineId || String(i.user_id) === String(mineId)) && (!act || i.action === act) && (!q || `${i.project_name} ${i.detail} ${i.user_name}`.toLowerCase().includes(q.toLowerCase())))
   return <div className="fx-page">
     <PageHead icon={History} title="Execution History" sub="Every build, refinement, edit, run, verification, download and deletion.">
       <button className="fx-btn" onClick={() => saveFile('execution-history.csv', toCSV(['When', 'Action', 'Project', 'Member', 'Detail'], list.map((i) => [i.created_at, i.action, i.project_name, i.user_name, i.detail])))}><Download size={15} /> Export CSV</button></PageHead>
