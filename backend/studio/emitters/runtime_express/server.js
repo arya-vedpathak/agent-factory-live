@@ -1,0 +1,67 @@
+// Application entry point:  `npm start`
+const express = require('express')
+const path = require('path')
+const fs = require('fs')
+const cfg = require('./lib/config')
+const { BP, ENT } = require('./lib/registry')
+const { migrate } = require('./lib/schema')
+const auth = require('./lib/auth')
+const crud = require('./lib/crud')
+const dashboard = require('./lib/dashboard')
+const events = require('./lib/events')
+const { seedIfEmpty } = require('./lib/seed')
+const scraper = require('./lib/scraper')
+
+const app = express()
+app.disable('x-powered-by')
+app.use((req, res, next) => {
+  res.set('Access-Control-Allow-Origin', cfg.CORS_ORIGINS === '*' ? '*' : cfg.CORS_ORIGINS)
+  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  res.set('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS')
+  res.set('X-Content-Type-Options', 'nosniff')
+  if (req.method === 'OPTIONS') return res.sendStatus(204)
+  next()
+})
+app.use(express.json({ limit: '1mb' }))
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && res.json(out)).catch(next)
+
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: BP.name, auth_required: cfg.AUTH_REQUIRED }))
+app.get('/api/meta', (_req, res) => res.json(BP))
+app.use('/api/auth', auth.router(express))
+const api = express.Router()
+api.use(auth.requireUser)
+api.get('/events', events.handler)
+api.get('/dashboard', wrap(() => dashboard.build()))
+// web scraper module (see lib/scraper.js)
+api.post('/scraper/run', wrap((req) => scraper.run(req.body, req.user && req.user.email)))
+api.get('/scraper/jobs', wrap((req) => scraper.listJobs(req.query.limit)))
+api.get('/scraper/jobs/:id', wrap((req) => scraper.getJob(Number(req.params.id))))
+api.delete('/scraper/jobs/:id', wrap((req) => scraper.deleteJob(Number(req.params.id))))
+for (const key of Object.keys(ENT)) {
+  api.get(`/${key}`, wrap((req) => crud.list(key, req.query)))
+  api.get(`/${key}/options`, wrap(() => crud.options(key)))
+  api.get(`/${key}/:id`, wrap((req) => crud.get(key, Number(req.params.id))))
+  api.post(`/${key}`, wrap(async (req, res) => { res.status(201); return crud.create(key, req.body) }))
+  api.put(`/${key}/:id`, wrap((req) => crud.update(key, Number(req.params.id), req.body)))
+  api.delete(`/${key}/:id`, wrap((req) => crud.remove(key, Number(req.params.id))))
+}
+app.use('/api', api)
+app.use('/api', (_req, res) => res.status(404).json({ detail: 'Not found' }))
+
+const staticDir = path.join(__dirname, 'static')
+if (fs.existsSync(staticDir)) app.use(express.static(staticDir))
+app.use((err, _req, res, _next) => {
+  if (err instanceof crud.HttpError) return res.status(err.status).json({ detail: err.detail, errors: err.errors })
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ detail: 'Invalid JSON' })
+  console.error(err)
+  res.status(500).json({ detail: 'Something went wrong on the server.' })
+})
+
+async function init() {
+  await migrate()
+  await scraper.migrate()
+  await auth.ensureAdmin()
+  if (cfg.SEED_DEMO_DATA && (await seedIfEmpty())) console.log('Loaded demo data. Set SEED_DEMO_DATA=false to start empty.')
+}
+module.exports = { app, init }
+if (require.main === module) init().then(() => app.listen(cfg.PORT, () => console.log(`${BP.name} running on http://localhost:${cfg.PORT}`))).catch((e) => { console.error(e); process.exit(1) })

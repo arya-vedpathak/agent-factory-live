@@ -1,0 +1,8 @@
+{
+  "name": "studio-engine",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": { "build": "vite build && node scripts/finish.mjs" },
+  "dependencies": { "react": "18.3.1", "react-dom": "18.3.1" },
+  "devDependencies": { "@vitejs/plugin-react": "4.3.4", "vite": "5.4.11" }
+}

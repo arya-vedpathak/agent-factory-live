@@ -1,0 +1,44 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+_edit_backups/
+
+# Generated runtime outputs
+backend/outputs/
+!backend/outputs/.gitkeep
+
+# Node dependencies and builds
+node_modules/
+dist/
+!backend/studio/engine/dist/
+build/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local project backups
+project_studio_backup/
+project_studio_backup_*/
+
+# Local frontend backup files
+frontend/src/App_backup*.jsx
+frontend/src/App_before_*.jsx
