@@ -234,14 +234,44 @@ def _fallback_ops(instruction: str, bp: dict) -> tuple[list[dict], dict, list[st
 
 # ---------------- core steps ----------------
 def make_blueprint(prompt: str, options: dict, prefs: dict, memory_hits: list[dict], facts: list[dict]) -> tuple[dict, list[str], dict]:
+    """The app's data model, following the prompt:
+    1. AI engine available -> the AI designs the whole model from the prompt (a matching ready-made domain is only a reference).
+    2. Otherwise a ready-made domain blueprint, plus every module the prompt names that it lacks - or, when the prompt is mostly
+       about other things, a model built straight from the modules the prompt lists.
+    3. Nothing recognisable -> generic starter."""
+    from .prompt_model import compose, custom_blueprint, entities_for, extract_modules, matches, _is_party
     ai = {"used": False, "error": None, "mode": "deterministic"}
     keys = options["domains"] or [k for k, _ in match_domains(prompt)]
     notes: list[str] = []
     ctx = _context_text(memory_hits, facts)
+    modules = extract_modules(prompt)
     bp = None
-    if keys:
+    ai_ok = options["use_ai"] and llm.available()
+    if ai_ok:
+        hint = ctx
+        if keys:
+            try:
+                ref_bp, _ = build_from_domains(prompt, keys, None)
+                hint = (ctx + "\n\n" if ctx else "") + "A similar ready-made model, for reference only (follow the requirement, not this):\n" + summarize_blueprint(ref_bp)
+            except Exception:
+                pass
+        if modules:
+            hint += "\n\nThe requirement names these modules; include every one of them: " + ", ".join(modules)
+        design, err = llm_design(prompt, hint)
+        if design:
+            try:
+                bp = _blueprint_from_llm(design, options["app_name"] or "Custom App")
+                ai.update(used=True, mode="llm-design")
+            except Exception as e:
+                ai["error"] = f"AI design rejected: {e}"
+        else:
+            ai["error"] = err
+    if bp is None and keys:
         bp, keys = build_from_domains(prompt, keys, options["app_name"] or None)
-        if options["use_ai"] and llm.available():
+        if len(modules) >= 2:  # the prompt lists its modules: build exactly those (ready-made fields where they exist)
+            bp = normalize_blueprint(compose(prompt, modules, bp, options["app_name"] or None))
+            notes.append("Built the modules named in your prompt: " + ", ".join(e["label"] for e in bp["entities"]) + ".")
+        elif ai_ok:
             tweaks, err = llm_tweaks(prompt, bp, ctx)
             if tweaks:
                 try:
@@ -253,23 +283,21 @@ def make_blueprint(prompt: str, options: dict, prefs: dict, memory_hits: list[di
                         if tweaks.get(k_src) and not (k_src == "app_name" and options["app_name"]):
                             bp[k_dst] = str(tweaks[k_src])[:80 if k_dst == "name" else 200]
                 except Exception as e:  # never let a bad suggestion break the build
-                    ai["error"] = f"LLM tweaks ignored: {e}"
+                    ai["error"] = f"AI tweaks ignored: {e}"
             else:
-                ai["error"] = err
-    else:
-        if options["use_ai"] and llm.available():
-            design, err = llm_design(prompt, ctx)
-            if design:
-                try:
-                    bp = _blueprint_from_llm(design, options["app_name"] or "Custom App")
-                    ai.update(used=True, mode="llm-design")
-                except Exception as e:
-                    ai["error"] = f"LLM design rejected: {e}"
-            else:
-                ai["error"] = err
-        if bp is None:
+                ai["error"] = ai["error"] or err
+        if len(modules) == 1 and not any(matches(modules[0], e) for e in bp["entities"]):
+            party = next((e["key"] for e in bp["entities"] if _is_party(e["key"])), None)
+            bp = json.loads(json.dumps(bp)); bp["entities"] = bp["entities"] + entities_for(modules, party)
+            notes.append(f"Added the module your prompt asks for: {modules[0]}.")
+    if bp is None:
+        if modules:
+            bp = custom_blueprint(prompt, modules, options["app_name"] or None)
+            notes.append("Built from the modules named in your prompt: " + ", ".join(modules) + ".")
+        else:
             bp, keys = build_from_domains(prompt, [], options["app_name"] or None)
-            notes.append("No ready-made domain matched your text, so a generic starter model was used." + ("" if llm.available() else " Start Unsloth Studio (and check UNSLOTH_BASE_URL / UNSLOTH_API_KEY) and the AI will design a custom data model for it."))
+            notes.append("No ready-made domain or module list found in your text, so a generic starter model was used. "
+                         "Name the modules (for example: 'with members, plans, payments and attendance') or turn on an AI engine.")
     if options["app_name"]:
         bp["name"] = options["app_name"]
     raw = json.loads(json.dumps(bp))
@@ -290,8 +318,9 @@ def make_blueprint(prompt: str, options: dict, prefs: dict, memory_hits: list[di
     raw["dashboard"] = auto_dashboard(normalize_blueprint(raw))
     bp = normalize_blueprint(raw)
     if options["use_ai"] and not llm.available():
-        ai["error"] = ai["error"] or ("UNSLOTH_API_KEY not found - used built-in blueprints only" if not llm.config()["key"]
-                                      else f"Unsloth Studio is not reachable at {llm.config()['base']} - used built-in blueprints only")
+        cfg = llm.config()
+        ai["error"] = ai["error"] or (f"No API key for {cfg['label']} - built from your prompt's modules and tested blueprints" if not cfg["key"]
+                                      else f"{cfg['label']} is not reachable at {cfg['base']} - built from your prompt's modules and tested blueprints")
     return bp, keys, {**ai, "notes": notes}
 
 
