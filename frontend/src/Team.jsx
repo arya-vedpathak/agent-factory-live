@@ -29,7 +29,7 @@ function AuthScreen({ onDone, notice }) {
     try {
       const data = await post(mode, mode === 'signup' ? f : { email: f.email, password: f.password })
       setToken(data.token); onDone(data.user)
-    } catch (err) { setError(err.message === 'Failed to fetch' ? 'Cannot reach the backend. Start it with: uvicorn app:app --reload (port 8000).' : err.message) }
+    } catch (err) { setError(err.message === 'Failed to fetch' ? 'Cannot reach the server. Check your internet connection and try again.' : err.message) }
     setBusy(false)
   }
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })

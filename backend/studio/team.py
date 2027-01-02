@@ -150,8 +150,18 @@ def user_from_request(request: Request) -> dict | None:
             return public_user(row)
         if not email:
             return None
-        # The server lost its data (restart / new instance): restore the account from the signed token.
+        # The server lost its data (restart / new instance): look for the account in the saved state first,
+        # and only as a last resort restore it from the signed token (without a password).
         row = c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
+    if not row:
+        try:
+            import persist
+            persist.pull(force=True)
+        except Exception:
+            pass
+    with _conn() as c:
+        row = row or c.execute("SELECT * FROM team_users WHERE id=? AND email=?", (int(data["uid"]), email)).fetchone() \
+            or c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
         if not row:
             c.execute("INSERT INTO team_users (name, email, password_hash, created_at) VALUES (?,?,?,?)",
                       (data.get("name") or email.split("@")[0], email, "restored$" + secrets.token_hex(8), _now()))
@@ -321,6 +331,9 @@ def login(req: LoginRequest):
         raise HTTPException(429, "Too many failed attempts. Try again in 15 minutes.")
     with _conn() as c:
         row = c.execute("SELECT * FROM team_users WHERE email=?", (email,)).fetchone()
+        if row and row["password_hash"].startswith("restored$"):
+            raise HTTPException(409, "This account has no password saved yet. Tap \"New here? Create an account\" and sign up "
+                                     "again with the same email to set your password - your projects stay.")
         if not row or not verify_password(req.password, row["password_hash"]):
             _fails[email] = recent + [now]
             raise HTTPException(401, "Wrong email or password.")

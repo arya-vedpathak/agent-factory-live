@@ -34,9 +34,76 @@ def _env(name: str) -> str:
     return os.environ.get(name, "").strip().strip("\"'")
 
 
+def _out_dir() -> Path:
+    return Path(os.environ.get("FACTORY_OUTPUTS") or str(Path(__file__).resolve().parents[1] / "outputs"))
+
+
 def _choice_file() -> Path:
-    out = os.environ.get("FACTORY_OUTPUTS") or str(Path(__file__).resolve().parents[1] / "outputs")
-    return Path(out) / "ai_provider.json"
+    return _out_dir() / "ai_provider.json"
+
+
+SETTING_FIELDS = {"unsloth": ("base", "key", "model"), "groq": ("key", "model")}
+ENV_NAMES = {("unsloth", "base"): "UNSLOTH_BASE_URL", ("unsloth", "key"): "UNSLOTH_API_KEY", ("unsloth", "model"): "UNSLOTH_MODEL",
+             ("groq", "key"): "GROQ_API_KEY", ("groq", "model"): "GROQ_MODEL"}
+
+
+def _settings_file() -> Path:
+    return _out_dir() / "ai_settings.json"
+
+
+def saved_settings() -> dict:
+    try:
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _val(provider: str, field: str) -> str:
+    """A value saved on the Agent Monitoring page wins; otherwise the environment variable."""
+    v = str((saved_settings().get(provider) or {}).get(field) or "").strip()
+    return v or _env(ENV_NAMES[(provider, field)])
+
+
+def save_settings(changes: dict) -> None:
+    """changes = {"unsloth": {"base": "...", "key": "...", "model": "..."}, "groq": {...}}.
+    A missing or empty key leaves the stored key as it is; "clear_key": true removes it."""
+    data = saved_settings()
+    for provider, fields in SETTING_FIELDS.items():
+        inc = changes.get(provider) or {}
+        cur = dict(data.get(provider) or {})
+        for f in fields:
+            if f not in inc:
+                continue
+            v = str(inc.get(f) or "").strip().strip("\"'")
+            if f == "key" and not v:
+                continue
+            if f == "base" and v:
+                if not v.startswith(("http://", "https://")):
+                    raise ValueError("Server address must start with http:// or https://")
+                v = v.rstrip("/")
+            cur[f] = v
+        if inc.get("clear_key"):
+            cur.pop("key", None)
+        data[provider] = cur
+    f = _settings_file(); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data), encoding="utf-8")
+    _REACH.update(at=0.0); _GROQ_MODEL.update(at=0.0)
+
+
+def public_settings() -> dict:
+    """What the UI may see: addresses and models, never the keys (only whether one is set, and its last 4 characters)."""
+    out = {}
+    for provider, fields in SETTING_FIELDS.items():
+        cfg = provider_config(provider)
+        key = cfg["key"]
+        saved = saved_settings().get(provider) or {}
+        out[provider] = {"base": cfg["base"], "model": _val(provider, "model"), "model_in_use": cfg["model"],
+                         "key_set": bool(key), "key_hint": ("…" + key[-4:]) if len(key) >= 8 else ("set" if key else ""),
+                         "key_source": "saved" if saved.get("key") else ("environment" if key else "none")}
+        if "base" not in fields:
+            out[provider].pop("base")
+    return out
 
 
 def get_choice() -> str:
@@ -61,8 +128,8 @@ _GROQ_MODEL: dict = {"name": "", "at": 0.0}
 
 def _groq_model(key: str) -> str:
     """GROQ_MODEL if set, else the best model Groq currently offers (its list changes, so ask it; cached 1 h)."""
-    if _env("GROQ_MODEL"):
-        return _env("GROQ_MODEL")
+    if _val("groq", "model"):
+        return _val("groq", "model")
     if _GROQ_MODEL["name"] and time.time() - _GROQ_MODEL["at"] < 3600:
         return _GROQ_MODEL["name"]
     name = GROQ_PREFERRED[0]
@@ -81,14 +148,14 @@ def _groq_model(key: str) -> str:
 def provider_config(provider: str) -> dict:
     ensure_env()
     if provider == "groq":
-        key = _env("GROQ_API_KEY")
-        return {"provider": "groq", "label": LABELS["groq"], "key": key, "model": _groq_model(key) if key else (_env("GROQ_MODEL") or GROQ_PREFERRED[0]),
-                "base": GROQ_BASE, "key_name": "GROQ_API_KEY"}
-    base = _env("UNSLOTH_BASE_URL").rstrip("/") or DEFAULT_BASE
+        key = _val("groq", "key")
+        return {"provider": "groq", "label": LABELS["groq"], "key": key, "model": _groq_model(key) if key else (_val("groq", "model") or GROQ_PREFERRED[0]),
+                "base": GROQ_BASE, "key_name": "the Groq API key"}
+    base = _val("unsloth", "base").rstrip("/") or DEFAULT_BASE
     if not base.endswith("/v1"):
         base += "/v1"
-    return {"provider": "unsloth", "label": LABELS["unsloth"], "key": _env("UNSLOTH_API_KEY"),
-            "model": _env("UNSLOTH_MODEL") or DEFAULT_MODEL, "base": base, "key_name": "UNSLOTH_API_KEY"}
+    return {"provider": "unsloth", "label": LABELS["unsloth"], "key": _val("unsloth", "key"),
+            "model": _val("unsloth", "model") or DEFAULT_MODEL, "base": base, "key_name": "the Unsloth API key"}
 
 
 def active_provider() -> str:
@@ -98,7 +165,7 @@ def active_provider() -> str:
     u = provider_config("unsloth")
     if u["key"] and _tcp_ok(u["base"]):
         return "unsloth"
-    return "groq" if _env("GROQ_API_KEY") else "unsloth"
+    return "groq" if _val("groq", "key") else "unsloth"
 
 
 def config() -> dict:

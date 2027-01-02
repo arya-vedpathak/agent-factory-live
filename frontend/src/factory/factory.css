@@ -213,3 +213,7 @@ body{margin:0;background:var(--fx-bg);color:var(--fx-text);font:14px/1.5 Inter,"
 .fx-engine-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
 .fx-engine-pick .fx-btn { display: inline-flex; align-items: center; gap: 6px; }
 .fx-mb { margin-bottom: 14px; }
+.fx-engine-form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 20px; max-height: 75vh; overflow: auto; }
+.fx-engine-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+.fx-engine-form .fx-h4 { margin: 6px 0 0; }
+.fx-engine-form .fx-input { width: 100%; }

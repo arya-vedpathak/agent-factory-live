@@ -116,11 +116,11 @@ export function HealthPage({ data, refresh }) {
   const ai = llm || data?.ai || {}; const sys = data?.system || {}
   const rows = [
     ['Factory API', Server, ping ? (ping.ok ? 'ok' : 'bad') : 'wait', ping ? (ping.ok ? `Responding · ${ping.ms} ms` : 'Not responding') : 'Checking…'],
-    ['AI engine (Unsloth)', Cpu, ai.reachable === true ? 'ok' : ai.reachable === false ? 'bad' : ai.configured ? 'warn' : 'bad', ai.reachable === true ? `Connected · ${ai.model}` : ai.reachable === false ? (ai.error || 'Unreachable') : ai.configured ? 'Configured · press Test' : 'No API key in backend/.env'],
+    [`AI engine (${ai.provider || 'Unsloth Studio'})`, Cpu, ai.reachable === true ? 'ok' : ai.reachable === false ? 'bad' : ai.configured ? 'warn' : 'bad', ai.reachable === true ? `Connected · ${ai.model}` : ai.reachable === false ? (ai.error || 'Unreachable') : ai.configured ? 'Configured · press Test AI' : 'No API key: add one in Agent Monitoring → Engine settings'],
     ['Generated-app UI engine', Monitor, sys.engine_built ? 'ok' : 'bad', sys.engine_built ? 'Built and ready' : 'Missing: run npm run build in backend/studio/engine'],
     ['Team sign-in', ShieldCheck, sys.auth ? 'ok' : 'warn', sys.auth ? 'Required for every API call' : 'Disabled (TEAM_AUTH=off)'],
     ['Database', Database, data ? 'ok' : 'wait', data ? `${sys.db_path} · ${data.totals.projects} projects · ${sys.outputs} project folders` : '…'],
-    ['Node.js (for Express apps)', Server, sys.node ? 'ok' : 'warn', sys.node ? 'Installed' : 'Not found: Express projects cannot be run here'],
+    ...(sys.live ? [] : [['Node.js (for Express apps)', Server, sys.node ? 'ok' : 'warn', sys.node ? 'Installed' : 'Not found: Express projects cannot be run here']]),
     ['Running apps', Play, 'ok', `${data?.totals?.running_apps ?? 0} running · ${data?.totals?.active_builds ?? 0} builds in progress`],
   ]
   const bad = rows.filter((r) => r[2] === 'bad').length

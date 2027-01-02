@@ -78,6 +78,34 @@ class ProviderReq(BaseModel):
     provider: str
 
 
+class EngineFields(BaseModel):
+    base: str | None = None
+    key: str | None = None
+    model: str | None = None
+    clear_key: bool = False
+
+
+class AISettingsReq(BaseModel):
+    unsloth: EngineFields | None = None
+    groq: EngineFields | None = None
+
+
+@router.get("/ai-settings")
+def ai_settings_get():
+    """Engine addresses/models and whether a key is set. Keys themselves are never returned."""
+    return llm.public_settings()
+
+
+@router.post("/ai-settings")
+def ai_settings_save(req: AISettingsReq):
+    """Save Unsloth / Groq settings from the Agent Monitoring page (they override the server's environment variables)."""
+    try:
+        llm.save_settings({k: v.model_dump(exclude_none=True) for k, v in (("unsloth", req.unsloth), ("groq", req.groq)) if v})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"settings": llm.public_settings(), "status": llm.status()}
+
+
 @router.post("/ai-provider")
 def ai_provider(req: ProviderReq):
     """Choose the AI engine for the whole team: auto (Unsloth, else Groq), unsloth or groq."""

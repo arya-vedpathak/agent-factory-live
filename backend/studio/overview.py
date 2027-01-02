@@ -157,5 +157,5 @@ def build(user_id: int | None = None) -> dict:
         "runs": list(runs.values()), "ai": ai,
         "system": {"studio_version": STUDIO_VERSION, "engine_built": (ENGINE_DIR / "engine.iife.js").exists(), "auth": team.auth_enabled(), "db_path": str(team.DB_PATH.name),
                    "outputs": len([d for d in OUTPUTS.iterdir() if d.is_dir() and not d.name.startswith("_")]) if OUTPUTS.exists() else 0,
-                   "node": bool(__import__("shutil").which("node")), "python": __import__("sys").version.split()[0], "os": os.name},
+                   "node": bool(__import__("shutil").which("node")), "live": bool(os.environ.get("VERCEL")), "python": __import__("sys").version.split()[0], "os": os.name},
     }

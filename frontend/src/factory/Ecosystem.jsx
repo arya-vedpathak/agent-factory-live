@@ -77,6 +77,14 @@ export function MonitoringPage({ data, refresh, toast, onRun }) {
     try { const st = await req('/api/studio/ai-provider', { method: 'POST', body: { provider: id } }); setCheck(st); toast(`AI engine: ${id === 'auto' ? 'Auto (Unsloth, else Groq)' : id === 'groq' ? 'Groq' : 'Unsloth Studio'}`); refresh() }
     catch (e) { toast(e.message) } finally { setSaving('') }
   }
+  const [setup, setSetup] = useState(null); const [form, setForm] = useState(null); const [savingSet, setSavingSet] = useState(false)
+  const openSetup = async () => { try { const st = await req('/api/studio/ai-settings'); setSetup(st); setForm({ unsloth: { base: st.unsloth.base, model: st.unsloth.model, key: '' }, groq: { model: st.groq.model, key: '' } }) } catch (e) { toast(e.message) } }
+  const upd = (p, f, v) => setForm((x) => ({ ...x, [p]: { ...x[p], [f]: v } }))
+  const saveSetup = async () => {
+    setSavingSet(true)
+    try { const r = await req('/api/studio/ai-settings', { method: 'POST', body: form }); setCheck(r.status); setSetup(null); toast('Engine settings saved for the whole team'); refresh() }
+    catch (e) { toast(e.message) } finally { setSavingSet(false) }
+  }
   const options = ai.options || [{ id: 'auto', label: 'Auto', configured: true }, { id: 'unsloth', label: 'Unsloth Studio', configured: true }, { id: 'groq', label: 'Groq', configured: false }]
   const stop = async (id) => { await req(`/api/studio/runs/${id}/stop`, { method: 'POST' }); toast('App stopped'); refresh() }
   const showLogs = async (id) => { const d = await req(`/api/studio/runs/${id}/logs?lines=300`); setLogs({ id, text: d.logs }) }
@@ -89,7 +97,7 @@ export function MonitoringPage({ data, refresh, toast, onRun }) {
           {options.map((o) => <button key={o.id} role="radio" aria-checked={(ai.choice || 'auto') === o.id} className={`fx-btn sm${(ai.choice || 'auto') === o.id ? ' fx-btn--primary' : ''}`} disabled={!!saving} title={o.configured ? '' : 'No API key set for this engine yet'} onClick={() => choose(o.id)}>
             {saving === o.id ? <LoaderCircle size={13} className="fx-spin" /> : null}{o.id === 'auto' ? 'Auto' : o.label}{!o.configured && ' (no key)'}</button>)}
         </div>
-        <p className="fx-muted fx-small fx-mb">Auto uses Unsloth Studio when it answers and switches to Groq when it doesn't. The choice applies to the whole team.</p>
+        <p className="fx-muted fx-small fx-mb">Auto uses Unsloth Studio when it answers and switches to Groq when it doesn't. The choice applies to the whole team. <button className="fx-link" onClick={openSetup}>Engine settings</button></p>
         <dl className="fx-dl fx-dl--2"><div><dt>Status</dt><dd>{ai.reachable === true ? <Pill tone="ok">Connected</Pill> : ai.reachable === false ? <Pill tone="bad">Unreachable</Pill> : ai.configured ? <Pill tone="warn">Configured · not tested</Pill> : <Pill tone="bad">No API key</Pill>}</dd></div>
           <div><dt>Model</dt><dd>{ai.model || '—'}</dd></div><div><dt>Server</dt><dd className="fx-mono">{ai.base_url || '—'}</dd></div><div><dt>Engine in use</dt><dd>{ai.provider || '—'}</dd></div></dl>
         {ai.error && <div className="fx-banner fx-banner--err">{ai.error}</div>}
@@ -107,6 +115,20 @@ export function MonitoringPage({ data, refresh, toast, onRun }) {
         <td className="fx-right fx-nowrap"><button className="fx-btn sm" onClick={() => onRun({ project_id: r.project_id, name: r.project_id })}>Open</button> <button className="fx-btn sm" onClick={() => showLogs(r.project_id)}><FileText size={13} /> Logs</button> <button className="fx-btn sm fx-btn--danger" onClick={() => stop(r.project_id)}><Square size={12} /> Stop</button></td></tr>)}</tbody></table>
         : <Empty icon={Play} title="No apps running" body="Use Run & verify on any project to start it here." />}
     </Card>
+    {setup && form && <div className="fx-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSetup(null)}><div className="fx-modal">
+      <header className="fx-modal-head"><h3>Engine settings</h3><button className="fx-icon-btn" onClick={() => setSetup(null)}><X size={18} /></button></header>
+      <div className="fx-engine-form">
+        <h4 className="fx-h4">Unsloth Studio</h4>
+        <label>Server address<input className="fx-input" value={form.unsloth.base} onChange={(e) => upd('unsloth', 'base', e.target.value)} placeholder="https://xxxx.trycloudflare.com/v1" /></label>
+        <label>API key<input className="fx-input" type="password" autoComplete="off" value={form.unsloth.key} onChange={(e) => upd('unsloth', 'key', e.target.value)} placeholder={setup.unsloth.key_set ? `Saved (${setup.unsloth.key_hint}) · leave empty to keep` : 'sk-unsloth-…'} /></label>
+        <label>Model<input className="fx-input" value={form.unsloth.model} onChange={(e) => upd('unsloth', 'model', e.target.value)} placeholder="unsloth/gemma-4-E2B-it-GGUF" /></label>
+        <h4 className="fx-h4">Groq</h4>
+        <label>API key<input className="fx-input" type="password" autoComplete="off" value={form.groq.key} onChange={(e) => upd('groq', 'key', e.target.value)} placeholder={setup.groq.key_set ? `Saved (${setup.groq.key_hint}) · leave empty to keep` : 'gsk_… (console.groq.com → API Keys)'} /></label>
+        <label>Model <small className="fx-muted">(empty = pick automatically{setup.groq.key_set ? ` · now ${setup.groq.model_in_use}` : ''})</small><input className="fx-input" value={form.groq.model} onChange={(e) => upd('groq', 'model', e.target.value)} placeholder="auto" /></label>
+        <p className="fx-muted fx-small">Keys are stored on the server and never shown again. Everyone on the team uses these settings.</p>
+        <div className="fx-row fx-between"><span /><button className="fx-btn fx-btn--primary" disabled={savingSet} onClick={saveSetup}>{savingSet ? <LoaderCircle size={14} className="fx-spin" /> : null} Save settings</button></div>
+      </div>
+    </div></div>}
     {logs && <div className="fx-overlay" onMouseDown={(e) => e.target === e.currentTarget && setLogs(null)}><div className="fx-modal fx-modal--wide"><header className="fx-modal-head"><h3>Logs · {logs.id}</h3><button className="fx-icon-btn" onClick={() => setLogs(null)}><X size={18} /></button></header><pre className="fx-logs">{logs.text || 'No output yet.'}</pre></div></div>}
   </div>
 }

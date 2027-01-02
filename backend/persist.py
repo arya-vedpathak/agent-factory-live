@@ -96,6 +96,17 @@ def push() -> None:
             print("persist: save failed:", e)
 
 
+_alock = None
+
+
+def _change_lock():
+    global _alock
+    import asyncio
+    if _alock is None:
+        _alock = asyncio.Lock()
+    return _alock
+
+
 class PersistMiddleware:
     """ASGI wrapper: refresh state before API calls, save it after successful changes."""
 
@@ -106,9 +117,17 @@ class PersistMiddleware:
         if scope["type"] != "http" or not enabled() or not scope.get("path", "").startswith("/api/"):
             return await self.app(scope, receive, send)
         import anyio
-        await anyio.to_thread.run_sync(pull)
         if scope.get("method", "GET") in ("GET", "HEAD", "OPTIONS"):
+            await anyio.to_thread.run_sync(pull)
             return await self.app(scope, receive, send)
+        # A change: work on the newest saved state, one change at a time on this server, so two quick
+        # changes (or two servers) don't overwrite each other's data with an older copy.
+        async with _change_lock():
+            await anyio.to_thread.run_sync(lambda: pull(force=True))
+            await self._change(scope, receive, send)
+
+    async def _change(self, scope, receive, send):
+        import anyio
         # A change: hold the answer until the new state is saved, so a serverless freeze can't lose it.
         held, status = [], {"code": 500}
 
