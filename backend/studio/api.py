@@ -1,6 +1,8 @@
 """HTTP API for the Studio. Mounted by backend/app.py with a single guarded call (see studio.mount)."""
 from __future__ import annotations
 
+import os
+
 import re
 
 from fastapi import APIRouter, HTTPException, Request
@@ -218,7 +220,19 @@ def runs():
 
 @router.get("/runs/{project_id}")
 def run_status(project_id: str):
-    return _run_call(runner.status, project_id)
+    out = _run_call(runner.status, project_id)
+    if os.environ.get("VERCEL"):  # live website: the app runs in the browser instead of on a server
+        out = {**out, "live": True, "preview_url": f"/api/studio/apps/{_safe_id(project_id)}/preview"}
+    return out
+
+
+@router.get("/apps/{project_id}/preview", response_class=HTMLResponse)
+def app_preview(project_id: str):
+    """The newest version of a generated app, running fully in the browser with demo data."""
+    hid = memory.latest_history_for(_safe_id(project_id))
+    if not hid:
+        raise HTTPException(404, "Project not found. Generate it first.")
+    return HTMLResponse(pipeline.preview_for_project(hid))
 
 
 @router.post("/runs/{project_id}/start")

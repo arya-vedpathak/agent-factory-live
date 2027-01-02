@@ -141,6 +141,13 @@ def save_build(*, history_id: str | None, prompt: str, bp: dict, decision: dict,
     return {"history_id": history_id, "version": version}
 
 
+def latest_history_for(project_id: str) -> str | None:
+    """history_id of the most recently updated Studio project with this project_id."""
+    with _conn() as c:
+        row = c.execute("SELECT history_id FROM studio_projects WHERE project_id=? ORDER BY updated_at DESC LIMIT 1", (project_id,)).fetchone()
+    return row[0] if row else None
+
+
 def get_project(history_id: str) -> dict | None:
     with _conn() as c:
         r = c.execute("SELECT * FROM studio_projects WHERE history_id=?", (history_id,)).fetchone()
