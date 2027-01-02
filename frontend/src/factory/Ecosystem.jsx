@@ -70,16 +70,28 @@ export function RegistryPage({ data }) {
 export function MonitoringPage({ data, refresh, toast, onRun }) {
   const [check, setCheck] = useState(null); const [testing, setTesting] = useState(false); const [logs, setLogs] = useState(null)
   const ai = check || data?.ai || {}
-  const test = async () => { setTesting(true); try { setCheck(await req('/api/studio/llm-check')) } catch (e) { setCheck({ error: e.message }) } finally { setTesting(false) } }
+  const test = async () => { setTesting(true); try { setCheck(await req('/api/studio/llm-check')) } catch (e) { setCheck({ ...ai, reachable: false, error: e.message }) } finally { setTesting(false) } }
+  const [saving, setSaving] = useState('')
+  const choose = async (id) => {
+    setSaving(id)
+    try { const st = await req('/api/studio/ai-provider', { method: 'POST', body: { provider: id } }); setCheck(st); toast(`AI engine: ${id === 'auto' ? 'Auto (Unsloth, else Groq)' : id === 'groq' ? 'Groq' : 'Unsloth Studio'}`); refresh() }
+    catch (e) { toast(e.message) } finally { setSaving('') }
+  }
+  const options = ai.options || [{ id: 'auto', label: 'Auto', configured: true }, { id: 'unsloth', label: 'Unsloth Studio', configured: true }, { id: 'groq', label: 'Groq', configured: false }]
   const stop = async (id) => { await req(`/api/studio/runs/${id}/stop`, { method: 'POST' }); toast('App stopped'); refresh() }
   const showLogs = async (id) => { const d = await req(`/api/studio/runs/${id}/logs?lines=300`); setLogs({ id, text: d.logs }) }
   const runs = (data?.runs || []).filter((r) => r.status !== 'stopped')
   return <div className="fx-page">
     <PageHead icon={Activity} title="Agent Monitoring" sub="Live state of the AI engine, builds in progress, agents and apps running on this machine."><button className="fx-btn" onClick={refresh}><RefreshCw size={15} /> Refresh</button></PageHead>
     <div className="fx-split">
-      <Card title="AI engine" sub="Unsloth Studio (OpenAI-compatible)" action={<button className="fx-btn sm" onClick={test} disabled={testing}>{testing ? <LoaderCircle size={14} className="fx-spin" /> : <Cpu size={14} />} Test connection</button>}>
+      <Card title="AI engine" sub={`${ai.provider || 'Unsloth Studio'} (OpenAI-compatible)${ai.choice === 'auto' ? ' · chosen automatically' : ''}`} action={<button className="fx-btn sm" onClick={test} disabled={testing}>{testing ? <LoaderCircle size={14} className="fx-spin" /> : <Cpu size={14} />} Test connection</button>}>
+        <div className="fx-engine-pick" role="radiogroup" aria-label="AI engine">
+          {options.map((o) => <button key={o.id} role="radio" aria-checked={(ai.choice || 'auto') === o.id} className={`fx-btn sm${(ai.choice || 'auto') === o.id ? ' fx-btn--primary' : ''}`} disabled={!!saving} title={o.configured ? '' : 'No API key set for this engine yet'} onClick={() => choose(o.id)}>
+            {saving === o.id ? <LoaderCircle size={13} className="fx-spin" /> : null}{o.id === 'auto' ? 'Auto' : o.label}{!o.configured && ' (no key)'}</button>)}
+        </div>
+        <p className="fx-muted fx-small fx-mb">Auto uses Unsloth Studio when it answers and switches to Groq when it doesn't. The choice applies to the whole team.</p>
         <dl className="fx-dl fx-dl--2"><div><dt>Status</dt><dd>{ai.reachable === true ? <Pill tone="ok">Connected</Pill> : ai.reachable === false ? <Pill tone="bad">Unreachable</Pill> : ai.configured ? <Pill tone="warn">Configured · not tested</Pill> : <Pill tone="bad">No API key</Pill>}</dd></div>
-          <div><dt>Model</dt><dd>{ai.model || '—'}</dd></div><div><dt>Server</dt><dd className="fx-mono">{ai.base_url || '—'}</dd></div><div><dt>Config file</dt><dd>{ai.env_file_found ? 'backend/.env found' : 'backend/.env missing'}</dd></div></dl>
+          <div><dt>Model</dt><dd>{ai.model || '—'}</dd></div><div><dt>Server</dt><dd className="fx-mono">{ai.base_url || '—'}</dd></div><div><dt>Engine in use</dt><dd>{ai.provider || '—'}</dd></div></dl>
         {ai.error && <div className="fx-banner fx-banner--err">{ai.error}</div>}
         <p className="fx-muted fx-small fx-mt">Without the AI engine every build still works from tested domain blueprints; AI only tailors them or designs models for unknown domains.</p>
       </Card>

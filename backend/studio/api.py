@@ -67,9 +67,25 @@ def overview_route(request: Request, mine: bool = False):
 
 
 @router.get("/llm-check")
-def llm_check():
-    """Makes one tiny live call to Unsloth Studio so you can see whether the key / model / network work. Never returns the key."""
-    return llm.status(test=True)
+def llm_check(provider: str | None = None):
+    """Makes one tiny live call to the AI engine so you can see whether the key / model / network work. Never returns the key."""
+    if provider and provider not in ("unsloth", "groq"):
+        raise HTTPException(400, "provider must be unsloth or groq")
+    return llm.status(test=True, provider=provider)
+
+
+class ProviderReq(BaseModel):
+    provider: str
+
+
+@router.post("/ai-provider")
+def ai_provider(req: ProviderReq):
+    """Choose the AI engine for the whole team: auto (Unsloth, else Groq), unsloth or groq."""
+    try:
+        llm.set_choice(req.provider)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return llm.status()
 
 
 @router.get("/domains")
