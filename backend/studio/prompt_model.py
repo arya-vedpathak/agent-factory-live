@@ -36,7 +36,10 @@ def extract_modules(prompt: str) -> list[str]:
     """The module names listed in a prompt, in order (at most 10)."""
     text = re.sub(r"\s+", " ", prompt or "").strip()
     out: list[str] = []
-    for m in re.finditer(_LEAD + r"\s+(.+?)(?:[.;!?]|$)", text, re.I):
+    found = list(re.finditer(_LEAD + r"\s+(.+?)(?:[.;!?]|$)", text, re.I))
+    if not found:  # "... app for properties, agents, site visits and deals" - "for" only when a list follows
+        found = [m for m in re.finditer(r"\bfor\s+(.+?)(?:[.;!?]|$)", text, re.I) if re.search(r",|\band\b", m.group(1))]
+    for m in found:
         chunk = m.group(1)
         chunk = re.split(r"\b(?:so that|where|which|that|who|for (?:a|an|the|my|our)\b)", chunk, maxsplit=1, flags=re.I)[0]
         for part in re.split(r",|\band\b|&|/|\+", chunk, flags=re.I):
@@ -118,6 +121,10 @@ def matches(module: str, entity: dict) -> bool:
 def app_name(prompt: str) -> str:
     """'Gym management system with members ...' -> 'Gym Management System'."""
     head = re.split(_LEAD, prompt or "", maxsplit=1, flags=re.I)[0]
+    m = re.search(r"\s+for\s+(.+)$", head, re.I)
+    if m and re.search(r",|\band\b", m.group(1)):  # "Clinic for doctors, patients ..." -> "Clinic"
+        head = head[:m.start()]
+    head = re.split(r"[.,;!?]", head, maxsplit=1)[0]
     head = re.sub(r"^(?:build|create|make|develop|generate|i want|i need|we need)\s+(?:me\s+)?(?:a|an|the)?\s*", "", head.strip(), flags=re.I)
     small = {"for", "an", "a", "the", "of", "and", "to", "in", "on", "with", "at", "by"}
     words = head.split()[:6]
