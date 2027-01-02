@@ -24,7 +24,8 @@ const LAST_SEEN = 'factory-notifications-seen'
 
 function Shell({ user, logout }) {
   const toast = useToast()
-  const [page, setPage] = useState(pageFromHash); const [params, setParams] = useState({}); const [data, setData] = useState(null); const [mine, setMine] = useState(false)
+  const [page, setPage] = useState(pageFromHash); const [params, setParams] = useState({}); const [data, setData] = useState(null); const [mine, setMineRaw] = useState(() => { try { return localStorage.getItem('factory-scope') === 'mine' } catch { return false } })
+  const setMine = (v) => { setMineRaw(v); try { localStorage.setItem('factory-scope', v ? 'mine' : 'team') } catch { /* ignore */ } }
   const [navOpen, setNavOpen] = useState(false); const [runTarget, setRunTarget] = useState(null); const [editTarget, setEditTarget] = useState(null)
   const [q, setQ] = useState(''); const [searchOpen, setSearchOpen] = useState(false); const [notes, setNotes] = useState([]); const [seen, setSeen] = useState(() => { try { return localStorage.getItem(LAST_SEEN) || '' } catch { return '' } })
   const [online, setOnline] = useState(true); const searchRef = useRef(null)
@@ -105,10 +106,15 @@ function Shell({ user, logout }) {
       </header>
 
       <main className="fx-main">
+        {!['studio', 'settings', 'docs', 'registry', 'workflow', 'health'].includes(page) && data && <div className={`fx-scope ${mine ? 'fx-scope--mine' : ''}`}>
+          {mine ? <Avatar name={user.name} size={18} /> : <Users size={16} />}
+          <span>{mine ? <><b>My work</b> · only the {data.totals?.projects || 0} project{data.totals?.projects === 1 ? '' : 's'} and activity you created</> : <><b>Team workspace</b> · {data.totals?.projects || 0} project{data.totals?.projects === 1 ? '' : 's'} from {data.totals?.members || 1} member{data.totals?.members === 1 ? '' : 's'}</>}</span>
+          <button className="fx-link" onClick={() => { setMine(!mine); toast(mine ? 'Showing the whole team’s work' : 'Showing only your work') }}>{mine ? 'Show team' : 'Show only mine'}</button>
+        </div>}
         {page === 'overview' && <Overview data={data} go={go} onRun={onRun} onEdit={onEdit} onDelete={onDelete} user={user} />}
         {page === 'studio' && <div className="fx-page fx-page--full"><StudioPanel key={params.open || params.fresh || 'studio'} api={API} embedded initial={params.initial} openHistoryId={params.open} onBuilt={() => { refresh(); toast('Project built and saved to the library') }} /></div>}
         {page === 'initiatives' && <Initiatives params={params} refresh={refresh} toast={toast} onRun={onRun} onEdit={onEdit} />}
-        {page === 'memory' && <MemoryPage go={go} refresh={refresh} toast={toast} onRun={onRun} onDelete={onDelete} />}
+        {page === 'memory' && <MemoryPage scopeIds={mine && data ? (data.recent || []).map((r) => r.history_id) : null} go={go} refresh={refresh} toast={toast} onRun={onRun} onDelete={onDelete} />}
         {page === 'registry' && <RegistryPage data={data} />}
         {page === 'monitoring' && <MonitoringPage data={data} refresh={refresh} toast={toast} onRun={onRun} />}
         {page === 'workflow' && <WorkflowPage data={data} go={go} />}

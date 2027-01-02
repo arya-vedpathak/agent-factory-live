@@ -4,13 +4,13 @@ import { Avatar, Card, Empty, PageHead, Pill, Progress } from './ui'
 import { ago, download, fmtDate, req, saveFile, toCSV } from './api'
 
 // ---------------- Memory Context ----------------
-export function MemoryPage({ go, refresh, toast, onRun, onDelete }) {
+export function MemoryPage({ scopeIds, go, refresh, toast, onRun, onDelete }) {
   const [mem, setMem] = useState([]); const [facts, setFacts] = useState([]); const [q, setQ] = useState(''); const [sel, setSel] = useState(null); const [fact, setFact] = useState(''); const [probe, setProbe] = useState(''); const [hits, setHits] = useState(null); const [loading, setLoading] = useState(true)
   const load = useCallback(async () => {
     try { const [m, f] = await Promise.all([req('/api/memory'), req('/api/studio/memory')]); setMem(m.memories || []); setFacts(f.facts || []) } catch (e) { toast(e.message, 'err') } finally { setLoading(false) }
   }, [])
   useEffect(() => { load() }, [load])
-  const list = mem.filter((m) => !q || `${m.project_name} ${m.prompt}`.toLowerCase().includes(q.toLowerCase()))
+  const list = mem.filter((m) => !scopeIds || scopeIds.includes(m.id)).filter((m) => !q || `${m.project_name} ${m.prompt}`.toLowerCase().includes(q.toLowerCase()))
   const voice = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SR) return toast('Voice search needs Chrome or Edge.', 'info')
